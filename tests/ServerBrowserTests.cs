@@ -231,34 +231,35 @@ internal static class ServerBrowserTests
             sample.Servers.Add(new ServerRecord{SessionId=A,Name="Alpha",LatencyMs=120,LatencyAt=DateTime.UtcNow});
             sample.Servers.Add(new ServerRecord{SessionId=B,Name="Bravo",LatencyMs=20,LatencyAt=DateTime.UtcNow});
             sample.Servers.Add(new ServerRecord{SessionId=new string('c',32),Name="Charlie"});
+            var chineseSlow = new ServerRecord { SessionId=new string('d',32), Name="中文一服", Reported=10, LatencyMs=150, LatencyAt=DateTime.UtcNow };
+            var chineseFast = new ServerRecord { SessionId=new string('e',32), Name="[CN] Beta", Reported=20, LatencyMs=90, LatencyAt=DateTime.UtcNow };
+            var chineseUnknown = new ServerRecord { SessionId=new string('f',32), Name="華語伺服器" };
+            sample.Servers.Add(chineseSlow); sample.Servers.Add(chineseFast); sample.Servers.Add(chineseUnknown);
+            sample.Servers.Add(new ServerRecord { SessionId=new string('1',32), Name="中文空服", Reported=0, LatencyMs=1, LatencyAt=DateTime.UtcNow });
             view.LoadSmokeSnapshot(sample); Pump(window);
             var table=Field<DataGrid>(view,"table"); var latency=table.Columns.Single(c=>c.SortMemberPath=="LatencyMs");
-            Check(((ServerRecord)table.Items[0]).Name=="Bravo" && ((ServerRecord)table.Items[2]).Name=="Charlie","default latency order is low-high with unknown last");
+            var search = Field<TextBox>(view,"search");
+            search.Text = "空服";
+            Check(table.Items.Count == 0, "search cannot reveal an empty server");
+            search.Clear();
+            Check(table.Items.Cast<ServerRecord>().SequenceEqual(new[] { chineseFast, chineseSlow, chineseUnknown, sample.Servers[1], sample.Servers[0], sample.Servers[2] }),"Chinese servers come first with ascending latency and unknowns last within each group");
+            Check(table.SelectedItem == chineseFast,"the first Chinese server is selected when there is no prior selection");
             Check(latency.SortDirection==ListSortDirection.Ascending,"latency sort direction is visible by default");
             var header=Find<DataGridColumnHeader>(table,h=>h.Column==latency);
             Check(header!=null,"latency header is realized");
             var arrow=header.Template.FindName("SortGlyph",header) as TextBlock;
             Check(arrow!=null && arrow.IsVisible && arrow.Text=="↑","ascending arrow is displayed in the latency header");
             table.SelectedItem=sample.Servers[1]; Call(view,"SortColumn",latency); Pump(window);
-            Check(((ServerRecord)table.Items[0]).Name=="Alpha" && ((ServerRecord)table.Items[2]).Name=="Charlie","descending latency also leaves unknown last");
+            Check(table.Items.Cast<ServerRecord>().SequenceEqual(new[] { chineseSlow, chineseFast, chineseUnknown, sample.Servers[0], sample.Servers[1], sample.Servers[2] }),"descending latency preserves Chinese priority and leaves unknowns last within each group");
             Check(latency.SortDirection==ListSortDirection.Descending && arrow.Text=="↓","same latency header toggles the direction and arrow");
             Check(table.SelectedItem==sample.Servers[1],"sorting retains the selected physical server");
-            Field<TextBox>(view,"search").Text="a";
-            Check(latency.SortDirection==ListSortDirection.Descending && ((ServerRecord)table.Items[0]).Name=="Alpha","latency order survives applying search");
+            search.Text="a";
+            Check(latency.SortDirection==ListSortDirection.Descending && table.Items[0]==chineseFast && table.Items[1]==sample.Servers[0],"language priority and latency order survive applying search");
             Call(view,"SortColumn",table.Columns[1]); Pump(window);
             Check(latency.SortDirection==null && table.Columns[1].SortDirection==ListSortDirection.Ascending,"sorting another header clears the latency arrow");
-            Check(((ServerRecord)table.Items[0]).Name=="Alpha","other columns remain sortable");
-            var root=(FrameworkElement)view.Child; var expander=(Expander)root.FindName("AdvancedFilters");
-            foreach(double width in new[]{1060.0,1280.0,1440.0}) {
-                window.Width=width; expander.IsExpanded=false; Pump(window);
-                var toggle=Find<ToggleButton>(expander,t=>Convert.ToString(t.Content)=="更多筛选");
-                Check(toggle!=null,"advanced filters exposes one stable header toggle");
-                var position=toggle.TranslatePoint(new Point(),view);
-                expander.IsExpanded=true; Pump(window);
-                var expanded=toggle.TranslatePoint(new Point(),view);
-                Check(Math.Abs(position.X-expanded.X)<0.1 && Math.Abs(position.Y-expanded.Y)<0.1,"advanced filter header does not move when expanded at width "+width);
-                Check(Find<CheckBox>(expander,c=>Convert.ToString(c.Content)=="自动核验前 10 台").IsVisible,"advanced options remain reachable beneath the fixed header");
-            }
+            Check(table.Items[0]==chineseFast && table.Items[1]==sample.Servers[0],"other columns remain sortable within each language group");
+            var root = (FrameworkElement)view.Child;
+            Check(root.FindName("AdvancedFilters") == null && root.FindName("Populated") == null,"server page has no advanced-filter or hide-empty control");
             Check(!view.HasRequestedNetwork,"sorting and filter layout in test mode never starts ICMP or EOS");
         } finally { window.Close(); view.Dispose(); }
     }

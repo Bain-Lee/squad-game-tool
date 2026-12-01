@@ -227,7 +227,7 @@ internal static class FeatureTests
             Pump(window); Call(map,"SetHoveredPrediction",fob);
             Check(raas.Session.Result==before && raas.Session.Confirmed.Count==0 && Field<IList<RaasMarker>>(map,"predictionMarkers").Any(m=>m.IsPreview),"real map hover event previews without confirming: same result="+(raas.Session.Result==before)+", count="+raas.Session.Confirmed.Count+", preview="+Field<IList<RaasMarker>>(map,"predictionMarkers").Count(m=>m.IsPreview));
             Check(Field<TextBlock>(raas,"progress").Text.Contains("2 条路线"),"preview shows remaining route count");
-            Field<CheckBox>(raas,"allPoints").IsChecked=true; Call(map,"SetHoveredPrediction",fob);
+            Field<CheckBox>(raas,"allPoints").IsChecked=false; Call(map,"SetHoveredPrediction",fob);
             Check(Field<IList<RaasMarker>>(map,"predictionMarkers").Any(m=>m.IsPreview),"same-point hover can restart after an ordinary board refresh");
             Capture(window,Path.Combine(output,"raas-hover-preview.png"));
             Call(map,"SetHoveredPrediction",(object)null); Check(list.SelectedItem!=null && Field<Button>(raas,"confirm").IsEnabled,"leaving preview retains selected candidate and confirm action");

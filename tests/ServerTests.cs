@@ -36,6 +36,11 @@ internal static class ServerTests
         var one=result.Servers.Single(s=>s.SessionId==A);
         Check(one.Reported==81 && one.Registered==73,"different count sources preserved");
         Check(one.Name=="中文服务器 a" && one.Endpoint=="203.0.113.5:7787","utf8/address parse");
+        Check(one.IsChineseLanguage,"parsed Chinese server names are recognized");
+        foreach (string name in new[] { "華語伺服器", "[CN] Night Patrol", "CHN #01", "Chinese Community", "[zh-CN] Training", "🇨🇳 Squad" })
+            Check(new ServerRecord { Name = name }.IsChineseLanguage, "Chinese server name or tag: " + name);
+        foreach (string name in new[] { null, "EU Tactics", "SquadChinaTown", "[JP] 日本のサーバー", "[KR] 한국 戰隊" })
+            Check(!new ServerRecord { Name = name }.IsChineseLanguage, "unrelated name is outside the Chinese group: " + name);
         Check(one.Queue==4 && one.ReservedQueue==1 && one.Capacity==100,"queue and capacity");
         Check(one.PlayersText=="81","reported population is not presented as a fraction of public-only capacity");
         var factions=ServerData.ParseServers(List(Row(A,7787,80).Replace("\"MAPNAME_s\"","\"TEAMONE_s\":\"BAF_LO_CombinedArms\",\"TEAMTWO_s\":\"FSTemplate_RGF\",\"MAPNAME_s\"")),Now,1000).Servers[0];
@@ -59,25 +64,28 @@ internal static class ServerTests
         foreach (string bad in new[]{"0.0.0.0","::","127.0.0.1","::1","::ffff:127.0.0.1","10.0.0.1","172.16.0.1","192.168.1.2","169.254.1.1","100.64.0.1","224.0.0.1","ff02::1","fc00::1","fe80::1","not-an-address"}) Check(ServerData.PublicAddress(bad)=="","nonpublic placeholder cannot define server identity");
         Check(ServerData.PublicAddress("::ffff:203.0.113.5")=="203.0.113.5","mapped IPv4 normalized");
         var placeholders=ServerData.ParseServers(List(Row(A,7787,80).Replace("203.0.113.5","0.0.0.0"),Row(B,7787,70).Replace("203.0.113.5","0.0.0.0")),Now,1000);
-        Check(ServerData.Filter(placeholders.Servers,"","全部",false,false,true,false).Count==2,"different wildcard-address sessions must not merge");
+        Check(ServerData.Filter(placeholders.Servers,"","全部",false,true,false).Count==2,"different wildcard-address sessions must not merge");
         string dated = Row(A,7787,90).Replace("\"totalPlayers\"", "\"lastUpdated\":\"2026-10-25T04:59:00Z\",\"totalPlayers\"");
         foreach (string untrusted in new[] { Row(C,7787,99), Row(C,7787,99).Replace("\"totalPlayers\"", "\"lastUpdated\":\"invalid\",\"totalPlayers\""), Row(C,7787,99).Replace("\"totalPlayers\"", "\"lastUpdated\":\"2099-01-01T00:00:00Z\",\"totalPlayers\"") }) {
             var ranked = ServerData.ParseServers(List(dated, untrusted), Now, 1000);
-            Check(ServerData.Filter(ranked.Servers,"","全部",false,false,true,false)[0].SessionId==A,"unknown or future update time must not outrank known timestamp");
+            Check(ServerData.Filter(ranked.Servers,"","全部",false,true,false)[0].SessionId==A,"unknown or future update time must not outrank known timestamp");
             Check(ServerData.ParseServers(List(dated, untrusted.Replace(C,A)),Now,1000).Servers[0].Reported==90,"same-session duplicate with untrusted timestamp cannot replace dated record");
         }
     }
     private static void TestFilters()
     {
         var rows=ServerData.ParseServers(List(Row(A,7787,90),Row(B,7788,0),Row(C,7787,null)),Now,1000).Servers;
-        Check(ServerData.Filter(rows,"","全部",false,false,true,false).Count==2,"fold endpoint alias");
-        Check(ServerData.Filter(rows,"","全部",false,false,false,false).Count==3,"reveal aliases");
-        Check(ServerData.Filter(rows,"","全部",false,true,false,false).Count==2,"hide empty retains unknown");
-        Check(ServerData.Filter(rows," BLACKCOAST ","许可服",false,false,false,false).Count==3,"case insensitive map search");
-        Check(ServerData.Filter(rows,"not present","全部",false,false,false,false).Count==0,"empty search");
-        Check(ServerData.Filter(rows,"","自定义",false,false,false,false).Count==0,"kind filter");
-        rows[0].Favorite=true; Check(ServerData.Filter(rows,"","全部",true,false,false,false).Count==1,"favorite filter");
-        rows[0].PersistentMismatch=true; Check(ServerData.Filter(rows,"","全部",false,false,false,true).Count==2,"optional mismatch hiding");
+        Check(ServerData.Filter(rows,"","全部",false,true,false).Count==1,"fold endpoint alias after hiding the empty server");
+        var visible = ServerData.Filter(rows, "", "全部", false, false, false);
+        Check(visible.Select(s => s.SessionId).SequenceEqual(new[] { A, C }),"hiding empty servers retains unknown counts and allows revealing nonempty aliases");
+        Check(ServerData.Filter(rows," BLACKCOAST ","许可服",false,false,false).Count==2,"case insensitive map search skips empty servers");
+        Check(ServerData.Filter(rows,"not present","全部",false,false,false).Count==0,"empty search");
+        Check(ServerData.Filter(rows,"","自定义",false,false,false).Count==0,"kind filter");
+        rows.Single(s => s.SessionId == A).Favorite = true;
+        rows.Single(s => s.SessionId == B).Favorite = true;
+        Check(ServerData.Filter(rows,"","全部",true,false,false).Single().SessionId==A,"empty favorite is also hidden");
+        rows.Single(s => s.SessionId == A).PersistentMismatch = true;
+        Check(ServerData.Filter(rows,"","全部",false,false,true).Single().SessionId==C,"optional mismatch hiding");
     }
     private static string Presence(string target,string user)
     {

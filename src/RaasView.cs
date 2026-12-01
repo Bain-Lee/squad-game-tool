@@ -21,7 +21,7 @@ namespace SquadTools
         private readonly ComboBox mapPicker = new ComboBox(), layerPicker = new ComboBox(), mainPicker = new ComboBox();
         private readonly ListBox candidates = new ListBox();
         private readonly TextBlock message = new TextBlock(), progress = new TextBlock(), chain = new TextBlock();
-        private readonly CheckBox allPoints = new CheckBox { Content="显示后续可能点", IsChecked=false };
+        private readonly CheckBox allPoints = new CheckBox { Content="显示后续可能点", IsChecked=true };
         private readonly CheckBox autoComplete = new CheckBox { Content="自动补齐唯一候选", IsChecked=true };
         private readonly Stack<int> actionDepths = new Stack<int>();
         private RaasPoint previewPoint;

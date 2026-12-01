@@ -156,6 +156,11 @@ internal static class RaasTests
             Check(Field<bool>(map,"leftDoubleClick") && Field<bool>(map,"dragging"),"second main press starts a double click gesture");
             Call(map,"HandlePointerUp",MouseButton.Left,mainCorner);
             Check(view.Session.Main==layer.Mains[mainIndex],"double-clicking a rectangular national flag near its corner selects the correct main");
+            var later = Field<CheckBox>(view,"allPoints");
+            Check(later.IsChecked == true && Field<IList<RaasMarker>>(map,"predictionMarkers").Any(m => !m.Point.IsMain && !m.Clickable),"later candidates appear on the map by default after selecting a main");
+            later.IsChecked = false;
+            Check(Field<IList<RaasMarker>>(map,"predictionMarkers").All(m => m.Clickable),"turning off later candidates leaves the current choices visible");
+            later.IsChecked = true;
             Field<ComboBox>(view,"mainPicker").SelectedIndex=mainIndex+1;
             window.UpdateLayout();
             string weapon=Field<TextBox>(window,"weaponGrid").Text,target=Field<TextBox>(window,"targetGrid").Text;

@@ -12,12 +12,28 @@ namespace SquadTools
 {
     public sealed class ServerRecord : INotifyPropertyChanged
     {
+        private static readonly Regex ChineseLabel = new Regex(@"(?<![A-Z0-9])(?:CN|CHN|CHINA|CHINESE|ZH)(?![A-Z0-9])|🇨🇳", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex HanCharacter = new Regex(@"\p{IsCJKUnifiedIdeographs}");
+        private static readonly Regex KanaOrHangul = new Regex(@"[\p{IsHiragana}\p{IsKatakana}\p{IsHangulSyllables}\uFF66-\uFF9F]");
         private int? latencyMs;
         private DateTime latencyAt;
+        private string name;
         public event PropertyChangedEventHandler PropertyChanged;
         private void Changed(string property) { var changed = PropertyChanged; if (changed != null) changed(this, new PropertyChangedEventArgs(property)); }
         public string SessionId { get; set; }
-        public string Name { get; set; }
+        public string Name
+        {
+            get { return name; }
+            set
+            {
+                name = value;
+                // EOS does not report a language. Use name tags and script as hints.
+                string label = name ?? "";
+                IsChineseLanguage = ChineseLabel.IsMatch(label)
+                    || (HanCharacter.IsMatch(label) && !KanaOrHangul.IsMatch(label));
+            }
+        }
+        internal bool IsChineseLanguage { get; private set; }
         public string Map { get; set; }
         public string Mode { get; set; }
         public string TeamOne { get; set; }
@@ -155,14 +171,13 @@ namespace SquadTools
             return members.ToDictionary(x => x.Key, x => new RosterCount { Count = x.Value.Count, Complete = complete }, StringComparer.OrdinalIgnoreCase);
         }
 
-        public static List<ServerRecord> Filter(IEnumerable<ServerRecord> source, string search, string kind, bool favorites, bool populated, bool fold, bool hideMismatch)
+        public static List<ServerRecord> Filter(IEnumerable<ServerRecord> source, string search, string kind, bool favorites, bool fold, bool hideMismatch)
         {
-            IEnumerable<ServerRecord> rows = source;
+            IEnumerable<ServerRecord> rows = source.Where(s => s.Reported != 0);
             string query = (search ?? "").Trim().ToLowerInvariant();
             if (query.Length > 0) rows = rows.Where(s => s.SearchText.Contains(query));
             if (kind != "全部") rows = rows.Where(s => s.Kind == kind);
             if (favorites) rows = rows.Where(s => s.Favorite);
-            if (populated) rows = rows.Where(s => !s.Reported.HasValue || s.Reported.Value > 0);
             if (hideMismatch) rows = rows.Where(s => !s.PersistentMismatch);
             if (fold) rows = rows.GroupBy(s => s.Endpoint == "" ? "session:" + s.SessionId : s.Endpoint).Select(g => g.OrderByDescending(s => s.UpdatedAt).ThenBy(s => s.SessionId, StringComparer.Ordinal).First());
             return rows.OrderByDescending(s => s.Reported ?? -1).ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();

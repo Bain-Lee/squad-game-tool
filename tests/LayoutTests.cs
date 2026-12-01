@@ -110,21 +110,20 @@ internal static class LayoutTests
         var longName="布局验证 · 模拟数据 · "+new string('长',300);
         var server=new ServerRecord {SessionId=new string('a',32),Name=longName,Map="GooseBay_RAAS_v2",Address="2001:db8:1234:5678:9abc:def0:1234:5678",Port=7787,TeamOne="USA_LO_CombinedArms",TeamTwo="RGF_LO_CombinedArms",Reported=88,Registered=76,Observed=63,ObservedAt=DateTime.UtcNow,RetrievedAt=DateTime.UtcNow,Queue=5,ReservedQueue=2,Capacity=100,CheckState="待复核",DuplicateCount=2,Version="v10.6"};
         var snapshot=new ServerSnapshot{RetrievedAt=DateTime.UtcNow}; snapshot.Servers.Add(server); browser.LoadSmokeSnapshot(snapshot);
+        var search = (TextBox)view.FindName("Search");
+        var filters = (WrapPanel)view.FindName("ServerFilters");
         foreach(var size in new[]{new Size(1060,740),new Size(1280,850),new Size(1440,900)}) {
-            window.Width=size.Width; window.Height=size.Height;
-            var advanced=(Expander)view.FindName("AdvancedFilters"); advanced.IsExpanded=false; Pump(window);
-            var filterHeader=Children<ToggleButton>(advanced).FirstOrDefault(button=>Convert.ToString(button.Content)=="更多筛选");
-            Check(filterHeader!=null,"advanced-filter heading exposes its own stable toggle");
-            Rect collapsedHeader=Bounds(filterHeader,view);
-            foreach(bool expanded in new[]{false,true}) {
-                advanced.IsExpanded=expanded; Pump(window);
-                Rect currentHeader=Bounds(filterHeader,view);
-                Check(Math.Abs(currentHeader.Left-collapsedHeader.Left)<0.5 && Math.Abs(currentHeader.Top-collapsedHeader.Top)<0.5,"expanding filters does not move its heading: "+size+" / "+collapsedHeader+" -> "+currentHeader);
-                var card=(Border)view.FindName("DetailCard"); Inside(card,view,"detail card fits viewport");
-                Check(!Children<ScrollViewer>(card).Any(),"server detail card contains no scroll viewer");
-                foreach(string id in new[]{"DetailTitle","DetailMeta","DetailReported","DetailRegistered","DetailObserved","DetailQueue","Detail","DetailInfo","Follow","Check","Favorite"}) Inside((FrameworkElement)view.FindName(id),card,"server detail item stays within card: "+id);
-                Check(((DataGrid)view.FindName("Servers")).ActualHeight>=100,"server list remains usable with expanded filters");
+            window.Width=size.Width; window.Height=size.Height; Pump(window);
+            Check(Bounds(filters,view).Top >= Bounds(search,view).Bottom,"filters are directly below the server search box");
+            foreach (string id in new[] { "FavoritesOnly", "Fold", "HideMismatch", "AutoCheck" }) {
+                var filter = (CheckBox)view.FindName(id);
+                Check(filter.IsVisible,"server filter is visible without expansion: "+id);
+                Inside(filter,filters,"server filter fits its row: "+id);
             }
+            var card=(Border)view.FindName("DetailCard"); Inside(card,view,"detail card fits viewport");
+            Check(!Children<ScrollViewer>(card).Any(),"server detail card contains no scroll viewer");
+            foreach(string id in new[]{"DetailTitle","DetailMeta","DetailReported","DetailRegistered","DetailObserved","DetailQueue","Detail","DetailInfo","Follow","Check","Favorite"}) Inside((FrameworkElement)view.FindName(id),card,"server detail item stays within card: "+id);
+            Check(((DataGrid)view.FindName("Servers")).ActualHeight>=100,"server list remains usable with all filters visible");
         }
         Check(((TextBlock)view.FindName("DetailReported")).Text=="88" && ((TextBlock)view.FindName("DetailRegistered")).Text=="76" && ((TextBlock)view.FindName("DetailObserved")).Text=="63","compact card preserves separate population sources");
         var full=((TextBlock)((TextBlock)view.FindName("DetailInfo")).ToolTip).Text;
@@ -139,7 +138,7 @@ internal static class LayoutTests
         server.Reported=null; server.Registered=null; server.Observed=null; server.Queue=null; server.ReservedQueue=null; server.ObservedAt=DateTime.MinValue; browser.LoadSmokeSnapshot(snapshot); Pump(window);
         Check(((TextBlock)view.FindName("DetailReported")).Text=="—" && ((TextBlock)view.FindName("DetailObserved")).Text=="—","unavailable counts remain unknown rather than zero");
         server.Name="布局验证 · 数据模拟"; server.Reported=88; server.Registered=76; server.Queue=5; server.ReservedQueue=2; browser.LoadSmokeSnapshot(snapshot); browser.FollowServer(server.SessionId,server.Name);
-        ((Expander)view.FindName("AdvancedFilters")).IsExpanded=false; window.Width=1060; window.Height=740; Capture(window,Path.Combine(output,"layout-server-min.png"));
+        window.Width=1060; window.Height=740; Capture(window,Path.Combine(output,"layout-server-min.png"));
         window.Width=1280; window.Height=850; Capture(window,Path.Combine(output,"layout-server.png"));
         Call(window,"StopServerFollow");
     }

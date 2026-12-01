@@ -30,7 +30,7 @@ namespace SquadTools
         private readonly DataGrid table;
         private readonly TextBox search;
         private readonly ComboBox kind;
-        private readonly CheckBox favoritesOnly, populated, fold, hideMismatch, autoCheck;
+        private readonly CheckBox favoritesOnly, fold, hideMismatch, autoCheck;
         private readonly TextBlock summary, status, detail, followStatus;
         private readonly TextBlock detailTitle, detailMeta, detailReported, detailRegistered, detailObserved, detailQueue, detailInfo;
         private readonly Button refresh, check, favorite, cancel, follow;
@@ -63,7 +63,7 @@ namespace SquadTools
             Child = (UIElement)XamlReader.Parse(UiTheme.Xaml(Layout));
             var root = (FrameworkElement)Child;
             table = (DataGrid)root.FindName("Servers"); search = (TextBox)root.FindName("Search"); kind = (ComboBox)root.FindName("Kind");
-            favoritesOnly = (CheckBox)root.FindName("FavoritesOnly"); populated = (CheckBox)root.FindName("Populated"); fold = (CheckBox)root.FindName("Fold"); hideMismatch = (CheckBox)root.FindName("HideMismatch"); autoCheck = (CheckBox)root.FindName("AutoCheck");
+            favoritesOnly = (CheckBox)root.FindName("FavoritesOnly"); fold = (CheckBox)root.FindName("Fold"); hideMismatch = (CheckBox)root.FindName("HideMismatch"); autoCheck = (CheckBox)root.FindName("AutoCheck");
             summary = (TextBlock)root.FindName("Summary"); status = (TextBlock)root.FindName("Status"); detail = (TextBlock)root.FindName("Detail");
             detailTitle=(TextBlock)root.FindName("DetailTitle"); detailMeta=(TextBlock)root.FindName("DetailMeta");
             detailReported=(TextBlock)root.FindName("DetailReported"); detailRegistered=(TextBlock)root.FindName("DetailRegistered"); detailObserved=(TextBlock)root.FindName("DetailObserved"); detailQueue=(TextBlock)root.FindName("DetailQueue"); detailInfo=(TextBlock)root.FindName("DetailInfo");
@@ -71,7 +71,7 @@ namespace SquadTools
             refresh = (Button)root.FindName("Refresh"); check = (Button)root.FindName("Check"); favorite = (Button)root.FindName("Favorite"); cancel = (Button)root.FindName("Cancel");
             kind.ItemsSource = new[] { "全部", "许可服", "自定义", "Fireteam" }; kind.SelectedIndex = 0;
             search.TextChanged += delegate { ApplyFilter(); }; kind.SelectionChanged += delegate { ApplyFilter(); };
-            foreach (var box in new[] { favoritesOnly, populated, fold, hideMismatch }) { box.Checked += delegate { ApplyFilter(); }; box.Unchecked += delegate { ApplyFilter(); }; }
+            foreach (var box in new[] { favoritesOnly, fold, hideMismatch }) { box.Checked += delegate { ApplyFilter(); }; box.Unchecked += delegate { ApplyFilter(); }; }
             refresh.Click += async delegate { await Refresh(); };
             check.Click += async delegate { await CheckSelected(); };
             cancel.Click += delegate { refreshPending = false; if (operation != null) operation.Cancel(); CancelLatency(); };
@@ -166,7 +166,7 @@ namespace SquadTools
                 status.Text = "列表已更新。人数来自不同口径，核验结果不等同于真人活跃人数。";
                 if (followedSession != null && FollowedServerUpdated != null) FollowedServerUpdated(snapshot.Servers.Find(s => s.SessionId == followedSession));
                 if ((active || followedSession == null) && autoCheck.IsChecked == true) {
-                    var candidates = ServerData.Filter(snapshot.Servers, search.Text, (string)kind.SelectedItem, favoritesOnly.IsChecked == true, populated.IsChecked == true, fold.IsChecked == true, false)
+                    var candidates = ServerData.Filter(snapshot.Servers, search.Text, (string)kind.SelectedItem, favoritesOnly.IsChecked == true, fold.IsChecked == true, false)
                         .Where(s => s.Reported.GetValueOrDefault() > 0).OrderByDescending(s => s.Reported).Take(10).ToList();
                     await Verify(candidates, operation.Token);
                 }
@@ -340,6 +340,7 @@ namespace SquadTools
             {
                 var a = first as ServerRecord; var b = second as ServerRecord;
                 if (a == null || b == null) return 0;
+                if (a.IsChineseLanguage != b.IsChineseLanguage) return a.IsChineseLanguage ? -1 : 1;
                 if (member == "LatencyMs" && a.LatencyMs.HasValue != b.LatencyMs.HasValue) return a.LatencyMs.HasValue ? -1 : 1;
                 object av = property == null ? null : property.GetValue(a), bv = property == null ? null : property.GetValue(b);
                 int result = Comparer.Default.Compare(av, bv);
@@ -354,7 +355,7 @@ namespace SquadTools
             if (table == null || kind.SelectedItem == null) return;
             string selectedId = (table.SelectedItem as ServerRecord) == null ? null : ((ServerRecord)table.SelectedItem).SessionId;
             ExpireEvidence(); ExpireLatency();
-            var rows = ServerData.Filter(snapshot.Servers, search.Text, (string)kind.SelectedItem, favoritesOnly.IsChecked == true, populated.IsChecked == true, fold.IsChecked == true, hideMismatch.IsChecked == true);
+            var rows = ServerData.Filter(snapshot.Servers, search.Text, (string)kind.SelectedItem, favoritesOnly.IsChecked == true, fold.IsChecked == true, hideMismatch.IsChecked == true);
             var sorting = table.Items.SortDescriptions.ToArray();
             if (sorting.Length > 0) { sortMember = sorting[0].PropertyName; sortDirection = sorting[0].Direction; }
             table.ItemsSource = rows;
@@ -363,7 +364,7 @@ namespace SquadTools
             if (table.SelectedItem == null && rows.Count > 0) table.SelectedIndex = 0;
             int aliases = snapshot.Servers.Where(s => s.Endpoint != "").GroupBy(s => s.Endpoint).Sum(g => Math.Max(0, g.Count() - 1));
             summary.Text = snapshot.RetrievedAt == DateTime.MinValue ? "尚未刷新" : string.Format("{0} / {1} 台 · {2:HH:mm} 更新{3}",rows.Count,snapshot.Servers.Count,snapshot.RetrievedAt.ToLocalTime(),snapshot.Partial?" · 部分结果":"");
-            summary.ToolTip="相同连接入口的多余记录："+aliases+"。上报人数、EOS 登记和可见成员为不同口径，均不能证明真人活跃。";
+            summary.ToolTip="已隐藏上报人数为 0 的服务器。相同连接入口的多余记录："+aliases+"。上报人数、EOS 登记和可见成员为不同口径，均不能证明真人活跃。";
             ShowDetail();
         }
 
@@ -427,7 +428,7 @@ namespace SquadTools
             if (sample.Servers.Count == 0 || table.Items.Count == 0) throw new InvalidOperationException("Server table is empty.");
             var first = (ServerRecord)table.Items[0]; search.Text = "no_match_" + Guid.NewGuid().ToString("N");
             if (table.Items.Count != 0 || check.IsEnabled || favorite.IsEnabled) throw new InvalidOperationException("Search/empty state failed.");
-            search.Text = ""; kind.SelectedItem = "全部"; populated.IsChecked = false;
+            search.Text = ""; kind.SelectedItem = "全部";
             ToggleFavorite(); favoritesOnly.IsChecked = true;
             if (table.Items.Count == 0) throw new InvalidOperationException("Favorite filter failed.");
             favoritesOnly.IsChecked = false; ToggleFavorite();
@@ -445,10 +446,6 @@ namespace SquadTools
   <Style TargetType='DataGridColumnHeader'><Setter Property='Background' Value='#1D2835'/><Setter Property='Foreground' Value='#98A8BB'/><Setter Property='Padding' Value='10,12'/><Setter Property='BorderThickness' Value='0'/><Setter Property='Cursor' Value='Hand'/>
    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='DataGridColumnHeader'><Border Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><ContentPresenter VerticalAlignment='Center'/><TextBlock x:Name='SortGlyph' Grid.Column='1' Margin='6,0,0,0' Foreground='{TemplateBinding Foreground}' Visibility='Collapsed' FontSize='12' VerticalAlignment='Center'/></Grid></Border><ControlTemplate.Triggers><Trigger Property='SortDirection' Value='Ascending'><Setter TargetName='SortGlyph' Property='Text' Value='↑'/><Setter TargetName='SortGlyph' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='SortDirection' Value='Descending'><Setter TargetName='SortGlyph' Property='Text' Value='↓'/><Setter TargetName='SortGlyph' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key='FixedFilterExpander' TargetType='Expander'><Setter Property='HorizontalAlignment' Value='Stretch'/><Setter Property='VerticalAlignment' Value='Top'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Expander'>
-   <Grid><Grid.RowDefinitions><RowDefinition Height='24'/><RowDefinition Height='Auto'/></Grid.RowDefinitions><ToggleButton x:Name='AdvancedFilterToggle' Content='{TemplateBinding Header}' IsChecked='{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}' HorizontalAlignment='Right' Foreground='#A6B2C1' FontSize='11' Height='24' Cursor='Hand'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'><Border Background='Transparent' CornerRadius='6' Padding='6,2'><StackPanel Orientation='Horizontal'><TextBlock x:Name='Chevron' Text='⌄' Foreground='{TemplateBinding Foreground}' FontSize='14' Margin='0,0,5,0' VerticalAlignment='Center'/><ContentPresenter VerticalAlignment='Center'/></StackPanel></Border><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='Chevron' Property='Text' Value='⌃'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton><ContentPresenter x:Name='ExpandedOptions' Grid.Row='1' ContentSource='Content' Margin='0,10,0,0' Visibility='Collapsed'/></Grid>
-   <ControlTemplate.Triggers><Trigger Property='IsExpanded' Value='True'><Setter TargetName='ExpandedOptions' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers>
-  </ControlTemplate></Setter.Value></Setter></Style>
   <Style TargetType='DataGridRow'><Setter Property='Background' Value='#141D27'/><Setter Property='Foreground' Value='#DCE4EE'/><Setter Property='MinHeight' Value='44'/><Style.Triggers><Trigger Property='IsSelected' Value='True'><Setter Property='Background' Value='#283E55'/><Setter Property='Foreground' Value='#FFFFFF'/></Trigger></Style.Triggers></Style>
   <Style TargetType='DataGridCell'><Setter Property='BorderThickness' Value='0'/><Setter Property='Padding' Value='10,6'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='DataGridCell'><Border Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter VerticalAlignment='Center'/></Border></ControlTemplate></Setter.Value></Setter><Style.Triggers><Trigger Property='IsSelected' Value='True'><Setter Property='Background' Value='#283E55'/><Setter Property='Foreground' Value='#FFFFFF'/></Trigger></Style.Triggers></Style>
  </Grid.Resources>
@@ -456,7 +453,12 @@ namespace SquadTools
  <DockPanel LastChildFill='False'><StackPanel DockPanel.Dock='Left'><TextBlock Text='服务器' FontSize='25' FontWeight='SemiBold'/><TextBlock Text='查看状态，按需跟随地图。' Foreground='#8F9EAF' FontSize='12' Margin='0,6,0,0'/></StackPanel><StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Top'><Button x:Name='Cancel' Content='取消' Background='Transparent' Margin='0,0,8,0'/><Button x:Name='Refresh' Content='刷新' Background='#3B628D' Foreground='#EDF4FF'/></StackPanel></DockPanel>
  <StackPanel Grid.Row='1' Margin='0,0,0,12'>
   <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='12'/><ColumnDefinition Width='116'/></Grid.ColumnDefinitions><Grid><TextBox x:Name='Search' ToolTip='搜索名称、地图、模式或 IP' FontSize='13' Padding='10,8'/><TextBlock Text='搜索服务器、地图或 IP' IsHitTestVisible='False' Foreground='#718398' FontSize='12' VerticalAlignment='Center' Margin='11,0'><TextBlock.Style><Style TargetType='TextBlock'><Setter Property='Visibility' Value='Collapsed'/><Style.Triggers><DataTrigger Binding='{Binding Text, ElementName=Search}' Value=''><Setter Property='Visibility' Value='Visible'/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid><ComboBox x:Name='Kind' Grid.Column='2' TextElement.Foreground='#EDF1F7'><ComboBox.ItemTemplate><DataTemplate><TextBlock Text='{Binding}' Foreground='#EDF1F7'/></DataTemplate></ComboBox.ItemTemplate></ComboBox></Grid>
-  <Grid Margin='0,12,0,0'><StackPanel Orientation='Horizontal' HorizontalAlignment='Left' VerticalAlignment='Top' Height='24'><CheckBox x:Name='FavoritesOnly' Content='仅收藏'/><CheckBox x:Name='Populated' Content='隐藏空服' ToolTip='隐藏明确上报为空的服务器；未知人数保留。'/></StackPanel><Expander x:Name='AdvancedFilters' Header='更多筛选' Style='{StaticResource FixedFilterExpander}'><WrapPanel HorizontalAlignment='Right'><CheckBox x:Name='Fold' Content='合并相同入口' IsChecked='True' ToolTip='折叠相同 IP 与端口的多条记录，不判断原服归属。'/><CheckBox x:Name='HideMismatch' Content='隐藏持续差异' ToolTip='仅隐藏连续核验存在显著差异的记录；不能据此确认阴兵。'/><CheckBox x:Name='AutoCheck' Content='自动核验前 10 台' IsChecked='True'/></WrapPanel></Expander></Grid>
+  <WrapPanel x:Name='ServerFilters' Margin='0,12,0,0' MinHeight='24'>
+   <CheckBox x:Name='FavoritesOnly' Content='仅收藏'/>
+   <CheckBox x:Name='Fold' Content='合并相同入口' IsChecked='True' ToolTip='折叠相同 IP 与端口的多条记录，不判断原服归属。'/>
+   <CheckBox x:Name='HideMismatch' Content='隐藏持续差异' ToolTip='仅隐藏连续核验存在显著差异的记录；不能据此确认阴兵。'/>
+   <CheckBox x:Name='AutoCheck' Content='自动核验前 10 台' IsChecked='True'/>
+  </WrapPanel>
  </StackPanel>
  <Grid Grid.Row='2'><Grid.RowDefinitions><RowDefinition Height='22'/><RowDefinition/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock x:Name='Summary' Foreground='#AAB9CB' FontSize='11' TextTrimming='CharacterEllipsis' ToolTip='{Binding Text, RelativeSource={RelativeSource Self}}'/><TextBlock x:Name='FollowStatus' Grid.Column='1' Text='未启用地图跟随' Foreground='#9CBDE5' FontSize='11' HorizontalAlignment='Right' MaxWidth='480' TextTrimming='CharacterEllipsis' ToolTip='{Binding Text, RelativeSource={RelativeSource Self}}'/><TextBlock x:Name='Status' Grid.Row='1' Grid.ColumnSpan='2' Text='每分钟刷新' Foreground='#7E91A7' FontSize='11' TextTrimming='CharacterEllipsis' ToolTip='{Binding Text, RelativeSource={RelativeSource Self}}'/></Grid>
  <DataGrid x:Name='Servers' Grid.Row='3' AutoGenerateColumns='False' IsReadOnly='True' CanUserAddRows='False' CanUserDeleteRows='False' CanUserReorderColumns='False' EnableRowVirtualization='True' EnableColumnVirtualization='True' SelectionMode='Single' SelectionUnit='FullRow' HeadersVisibility='Column' GridLinesVisibility='Horizontal' HorizontalGridLinesBrush='#222F3E' BorderBrush='#2A3441' Background='#111A24' RowHeaderWidth='0' FontSize='12' ScrollViewer.CanContentScroll='True'>
@@ -466,7 +468,7 @@ namespace SquadTools
    <DataGridTextColumn Header='地图' Binding='{Binding Map}' Width='180'><DataGridTextColumn.ElementStyle><Style TargetType='TextBlock'><Setter Property='TextTrimming' Value='CharacterEllipsis'/><Setter Property='ToolTip' Value='{Binding Map}'/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
    <DataGridTextColumn Header='上报人数' Binding='{Binding PlayersText}' SortMemberPath='Reported' Width='90'/>
    <DataGridTextColumn Header='可见成员' Binding='{Binding ObservedText}' SortMemberPath='Observed' Width='90'/>
-   <DataGridTextColumn Header='延迟 / ms' Binding='{Binding LatencyText}' SortMemberPath='LatencyMs' Width='94'><DataGridTextColumn.HeaderStyle><Style TargetType='DataGridColumnHeader' BasedOn='{StaticResource {x:Type DataGridColumnHeader}}'><Setter Property='ToolTip' Value='本机到服务器 IP 的 ICMP 往返延迟，非游戏内延迟。未测得或不响应时显示 —，两种排序均将未知放最后；点击切换升序或降序。'/></Style></DataGridTextColumn.HeaderStyle><DataGridTextColumn.ElementStyle><Style TargetType='TextBlock'><Setter Property='ToolTip' Value='{Binding LatencyToolTip}'/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+   <DataGridTextColumn Header='延迟 / ms' Binding='{Binding LatencyText}' SortMemberPath='LatencyMs' Width='94'><DataGridTextColumn.HeaderStyle><Style TargetType='DataGridColumnHeader' BasedOn='{StaticResource {x:Type DataGridColumnHeader}}'><Setter Property='ToolTip' Value='本机到服务器 IP 的 ICMP 往返延迟。中文服排在前面，未知延迟在各组内置底。点击切换升序或降序。'/></Style></DataGridTextColumn.HeaderStyle><DataGridTextColumn.ElementStyle><Style TargetType='TextBlock'><Setter Property='ToolTip' Value='{Binding LatencyToolTip}'/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
    <DataGridTextColumn Header='核验状态' Binding='{Binding StatusText}' Width='160'><DataGridTextColumn.ElementStyle><Style TargetType='TextBlock'><Setter Property='TextTrimming' Value='CharacterEllipsis'/><Setter Property='ToolTip' Value='{Binding StatusText}'/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
   </DataGrid.Columns>
  </DataGrid>
